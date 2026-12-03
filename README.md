@@ -1,364 +1,49 @@
-# كاسكال · KASKAL: الباك إند
-
-> «كاسكال» كلمة سومرية بمعنى **الطريق والرحلة والقافلة**.
-> منصة بتطابق حمولات المزارعين مع شاحنات **ماشية أصلاً** على الطريق، فبتعبّي المكان الفاضي بالشاحنة، وبرحلة الرجعة كمان، وبتنزّل كلفة الكيلو.
-
-هالملف بيشرح الباك إند: شو استخدمنا، كيف رتّبناه، وكيف تعاملنا مع الحالات الصعبة. الهدف إنه كل واحد بالفريق يقدر يجاوب إذا انسألنا.
-
-- **تفاصيل كل رابط (API):** [docs/API_CONTRACT.md](docs/API_CONTRACT.md)
-- **وين وصلنا وشو باقي:** [HANDOFF.md](HANDOFF.md)
-
+# KASKAL (كاسكال)
+ 
+> **"ولا رحلة بترجع فاضية"** — No trip returns empty.
+ 
+KASKAL is a web platform that matches farm and goods loads with trucks that are already travelling between cities, so trucks return loaded instead of empty and the transport cost per kg drops.
+ 
+Built as the final team project of the **Full Stack Developer** program at **Bytes4Future** by a team of four.
+ 
+**MVP corridor:** Latakia → Damascus (6 cities).
+ 
+- Frontend repo: https://github.com/mahyarsaleh776-dev/kaskal-frontend
+- Backend repo: https://github.com/mahyarsaleh776-dev/kaskal-backend
+- Live demo: https://b4f-hackathon-frontend.vercel.app/
+ 
 ---
-
-## 1. الفكرة باختصار
-
-- **المشكلة:** شاحنات كتير بتفرّغ حمولتها وبترجع فاضية، أو بتمشي نص فاضية. الرحلة مدفوعة كاملة، والمزارع هو اللي بيتحمّل الكلفة.
-- **الحل:** السواق بينزّل رحلته بمحطاتها، وصاحب الحمولة بيلاقي شاحنة رايحة بطريقه. كل حمولة بتاخد **بس القطعة اللي بدها ياها من الطريق**.
-- **الممر (MVP):** اللاذقية ← جبلة ← بانياس ← طرطوس ← حمص ← دمشق.
-- **الأدوار:** `shipper` (مزارع أو تاجر عنده حمولة) و`driver` (سواق شاحنة)، و`admin` للإدارة.
-
-**سيناريو الديمو كامل:** صاحب الحمولة بيضيف حمولة ← بيشوف الشاحنات المناسبة ← بيطلب ← السواق بيقبل ← صاحب الحمولة بياخد كود التسليم ← السواق بيسلّم بالكود ← تقييم ← الإحصائيات بتتحدّث.
-
----
-
-## 2. التقنيات
-
-| الطبقة | شو استخدمنا | ليش |
-| --- | --- | --- |
-| الإطار | **NestJS 12** + TypeScript (ESM) | هيكلة واضحة (modules/controllers/services)، و dependency injection بيسهّل الاختبار |
-| الداتابيز | **MongoDB Atlas** + Mongoose 9 | المحطات بتنحفظ جوّا مستند الرحلة نفسه، وAtlas بيدعم الـ transactions |
-| تسجيل الدخول | JWT عبر `@nestjs/jwt`: access token و refresh token | بدون sessions بالسيرفر، والتوكن قصير العمر |
-| تشفير كلمات السر | `scrypt` من مكتبة Node نفسها | خوارزمية بطيئة عن قصد ضد التخمين، وبدون مكتبة خارجية |
-| التحقق من المدخلات | `class-validator` + `ValidationPipe` | كل رابط إله DTO بيحدد الحقول المسموحة |
-| الحماية | `helmet`، CORS، `@nestjs/throttler` | هيدرات أمان، وسماح لموقع الفرونت بس، وحد للطلبات |
-| الاختبارات | Vitest + Supertest | اختبارات للمنطق، واختبارات e2e للتطبيق كامل |
-| جودة الكود | oxlint (type-aware) + Prettier | |
-| المراقبة | NestJS Observe | تتبّع الأخطاء والطلبات البطيئة على السيرفر المرفوع |
-
----
-
-## 3. هيكلة المشروع
-
-نمط NestJS النظامي: **كل ميزة بمجلد لحالها** فيه `module` و`controller` و`service` و`dto` واختبارات.
-
-```
-src/
-  main.ts, app.setup.ts     تشغيل السيرفر: البادئة /api، Helmet، CORS
-  app.module.ts             ربط كل الـ modules
-
-  common/                   مشترك بين الكل
-    capacity.ts             حساب السعة لكل قطعة من الطريق (دوال بلا داتابيز)
-    errors.ts               أكواد الأخطاء وشكلها الموحّد
-    delivery-code.ts        توليد كود التسليم
-    filters/, pipes/        فلتر الأخطاء وأداة التحقق العامة
-  database/                 الجداول (schemas) والـ enums، مسجّلة مرة وحدة (global)
-  config/                   قراءة متغيّرات البيئة والتحقق منها
-
-  auth/                     التسجيل، الدخول، التوكنات، الحراس (guards)
-  users/                    إدارة المستخدمين (للأدمن)
-  cities/                   مدن الممر
-  trucks/                   شاحنات السواق
-  trips/                    الرحلات، المحطات، رحلة العودة، تغيير الحالة
-  loads/                    الحمولات والمطابقة
-  requests/                 طلبات النقل: إنشاء، قبول/رفض، إلغاء، تسليم
-  ratings/                  التقييمات
-  stats/                    أرقام العرض (كلفة الكيلو، الإشغال)
-  seed/                     بيانات الديمو
-```
-
-**القواعد الحساسة مفصولة كدوال لحالها بدون داتابيز،** فاختبارها دقيق وسهل:
-- `common/capacity.ts`: حساب السعة.
-- `trips/trip-rules.ts`: قواعد المحطات ورحلة العودة وتغيير الحالة.
-- `stats/corridor-stats.ts`: حسابات الإحصائيات.
-
----
-
-## 4. الروابط (كلها بتبلش بـ `/api`)
-
-| القسم | الروابط | مين |
-| --- | --- | --- |
-| الحساب | `POST /auth/register`، `/auth/login`، `/auth/refresh`، `/auth/logout`، `GET /auth/me` | الكل |
-| المدن | `GET /cities` | عام |
-| الشاحنات | `POST /trucks`، `GET /trucks/mine` | سواق |
-| الرحلات | `POST /trips`، `GET /trips/mine`، `GET /trips/:id`، `PATCH /trips/:id/status` | سواق (وصاحب الحمولة بيشوف الرحلة) |
-| الحمولات | `POST /loads`، `GET /loads/mine`، `GET /loads/:id`، `GET /loads/:id/matches` | صاحب حمولة |
-| الطلبات | `POST /requests`، `GET /requests/mine`، `GET /requests/incoming`، `GET /requests/:id`، `PATCH /requests/:id`، `POST /requests/:id/cancel`، `POST /requests/:id/deliver` | حسب الدور |
-| التقييم | `POST /requests/:id/rating` | الطرفين بعد التسليم |
-| الإحصائيات | `GET /stats/corridor` | أي مستخدم مسجّل |
-| الإدارة | `GET /admin/overview`، `GET /admin/users[/:id]`، `PATCH /admin/users/:id/active`، `GET /admin/trips[/:id]`، `PATCH /admin/trips/:id/status`، `GET /admin/loads[/:id]`، `POST /admin/loads/:id/cancel`، `GET /admin/requests[/:id]`، `POST /admin/requests/:id/cancel`، `POST /admin/requests/:id/reset-delivery-attempts`، `GET /admin/ratings`، `DELETE /admin/ratings/:id`، `GET /admin/audit-log` | أدمن بس |
-| النظام | `GET /health`، `/users/*` | |
-
-**`Idempotency-Key`** (اختياري على `POST /loads` و`POST /requests`، من 8 لـ 64 حرف): نفس المفتاح ونفس الجسم خلال 24 ساعة بيرجّع نفس الرد الأصلي بدون ما ينعمل شي جديد، ونفس المفتاح بجسم مختلف `409 IDEMPOTENCY_KEY_REUSED`. الفرونت بيبعت مفتاح جديد مع كل Submit، وبنفس المفتاح عند إعادة المحاولة بعد `408` أو انقطاع الشبكة.
-
----
-
-## 5. البيانات
-
-| المجموعة | أهم الحقول | ملاحظة |
-| --- | --- | --- |
-| `users` | email، passwordHash، role، name، phone، isActive، ratingAvg، ratingCount | كلمة السر ما بتطلع بأي رد. `isActive=false` بيوقف الحساب |
-| `auditlogs` | adminId، action، targetType/Id، reason، createdAt | قيد لكل إجراء إداري، بينكتب بنفس الـ transaction |
-| `idempotencykeys` | userId+key (فريد)، requestHash، state، statusCode، responseBody | بينتهي بعد 24 ساعة (TTL) |
-| `cities` | name، nameEn، corridorOrder | بتتزامن مع الممر كل ما يشتغل السيرفر |
-| `trucks` | driverId، type، capacityKg، plateNumber | |
-| `trips` | driverId، truckId، capacityKg، pricePerKg، **stops[]**، status، returnOfTripId | المحطات **جوّا** الرحلة |
-| `loads` | ownerId، productType، weightKg، pickup/dropoff، readyTime، status، activeRequestId | |
-| `requests` | loadId، tripId، shipperId، driverId، pickup/dropoff order، السعر، الحالة، deliveryCode | الكود مخفي من الاستعلامات العادية |
-| `ratings` | requestId، fromUserId، toUserId، score | فهرس فريد: تقييم وحدة لكل شخص بكل طلب |
-
-**قرارات تصميم:**
-- **المحطات جوّا الرحلة**، لأنها دايماً بتنقرأ معها، وهيك بنتجنب join.
-- **بعض الحقول مكررة عن قصد.** مثلاً `driverId` بالطلب، و`pickupOrder` و`dropoffOrder`، لحتى "طلباتي" و"الطلبات الواردة" وحساب السعة يصيروا باستعلام واحد بدون ما نجيب الرحلة.
-- **السعر بينحفظ مع الطلب لحظة إنشائه.** إذا السواق غيّر سعره بعدين، الطلبات القديمة ما بتتأثر.
-- **سعة الشاحنة بتنحفظ مع الرحلة.** تعديل الشاحنة بعدين ما بيخرب رحلات قائمة.
-
----
-
-## 6. قواعد العمل (كلها بالسيرفر بس)
-
-> الفرونت ما بيحسب سعر ولا سعة ولا مطابقة، بس بيعرض اللي بيرجعه السيرفر. هيك ما في احتمال يطلع رقمين مختلفين قدام المستخدم.
-
-**السعة لكل قطعة:**
-- رحلة فيها المحطات 0 ← 1 ← 2 ← 3 إلها 3 قطع.
-- الطلب من محطة `i` لمحطة `j` بياخد القطع من `i` لـ `j-1` بس.
-- المتبقي بكل قطعة = سعة الشاحنة − أوزان الطلبات **المقبولة أو المسلّمة** عليها.
-- **الطلب المعلّق ما بيحجز مكان.** ليش؟ لأن السواق ممكن يرفضه، وما منحب الشاحنة تبيّن ممتلئة بطلبات ممكن ما تصير.
-
-**المطابقة** (الرحلة بتناسب الحمولة إذا تحققت كل الشروط):
-1. الرحلة لسا ما انطلقت (`scheduled`).
-2. فيها محطة بمدينة التحميل، وبعدها محطة بمدينة التفريغ.
-3. الشاحنة بتوصل لمحطة التحميل **بعد** ما تجهز البضاعة.
-4. في مكان كافي على كل القطع المطلوبة.
-5. السواق مش هو نفسه صاحب الحمولة.
-
-الترتيب: الأرخص أول، وبعدين الأبكر.
-
-- **السعر:** سعر الكيلو × الوزن، كرقم صحيح بالليرة.
-- **رحلة العودة:** بتنقبل إذا كانت لنفس السواق، والرحلة الأصلية مش ملغاة، وبتبلش من المدينة اللي انتهت فيها الأصلية، وبتنطلق بعد ما الأصلية توصل.
-
-**الحالات:**
-```
-الطلب:   pending → accepted → delivered      (أو rejected، أو cancelled من صاحب الحمولة)
-الحمولة: open → matched → delivered          (بترجع open إذا انرفض الطلب أو انلغى)
-الرحلة:  scheduled → in_progress → completed (أو cancelled قبل الانطلاق)
-```
-
----
-
-## 7. طبقات الحماية
-
-| الطبقة | التفاصيل |
+ 
+## The problem
+ 
+Trucks often travel loaded in one direction and come back empty. Farmers and small traders pay high per-kg prices, and a lot of truck capacity is wasted. KASKAL lets drivers publish trips with ordered stops and lets shippers find trips that already pass through their pickup and drop-off cities.
+ 
+## Features
+ 
+- **Ordered route matching:** a load is matched only to trips that visit its pickup city before its drop-off city, after the load is ready.
+- **Capacity per route segment:** free capacity is computed between consecutive stops, so one truck can carry several loads over different parts of the route.
+- **Return-trip matching:** a driver can link a return trip to an earlier trip; it is flagged in the match results.
+- **Request lifecycle:** create, accept, reject, cancel. Capacity is reserved only when the driver accepts.
+- **Delivery code:** a 6-digit code generated on acceptance; the driver enters it to confirm delivery. Attempts are limited.
+- **Contact hand-off:** phone numbers stay hidden until a request is accepted, then a WhatsApp link is shown.
+- **Ratings** after delivery (one per side per request).
+- **Admin dashboard:** overview with stuck cases, users, trips, loads, requests, ratings, and an audit log (every admin action requires a reason).
+- **Corridor stats** for the demo (average cost per kg, occupancy, return trips with loads).
+ 
+## Tech stack
+ 
+| Layer | Technology |
 | --- | --- |
-| كلمات السر | `scrypt` مع salt عشوائي لكل مستخدم، ومقارنة بوقت ثابت (`timingSafeEqual`)، والحد الأدنى 12 حرف |
-| التوكنات | access token لـ 15 دقيقة، و refresh token لـ 30 يوم. التحقق من الخوارزمية والمُصدر والجمهور. السيرفر ما بيشتغل إذا السر أقصر من 32 حرف |
-| تدوير الـ refresh token | كل تجديد بيعطي توكن جديد والقديم بيبطل. التوكن مخزّن كـ hash بالداتابيز، وبينحذف لحاله لما تخلص مدته |
-| الصلاحيات | `JwtAuthGuard` بيتأكد من التوكن، و`RolesGuard` مع `@Roles` بيتأكد من الدور |
-| الملكية | ما حدا بيوصل لحمولة أو رحلة أو طلب مش إله (`403`) |
-| المدخلات | `ValidationPipe` مع `whitelist` و`forbidNonWhitelisted`: أي حقل زيادة بينرفض، وكل الأنواع والأطوال والـ IDs بتتحقق. هاد كمان بيمنع حقن استعلامات MongoDB |
-| الخصوصية | رقم التلفون ما بيبين إلا بعد قبول الطلب. كود التسليم لصاحب الحمولة بس، والسواق ما بيشوفه أبداً |
-| كود التسليم | 6 أرقام عشوائية. 5 محاولات غلط كل 15 دقيقة وبعدها `429`، ومقارنة بوقت ثابت |
-| تعطيل الحسابات | `isActive=false` بيمنع login وrefresh وكل الطلبات الموثّقة (`403 ACCOUNT_DISABLED`). الكاش بالذاكرة 30 ثانية، وعند التعطيل بينمسح فوراً (`invalidate`) |
-| Idempotency | حجز المفتاح بينعمل قبل الـ handler، والرد بينخزّن بعده. فشل الـ handler بيمسح الحجز فيقدر المستخدم يعيد. إذا أول طلب أخد `408` بس لسا شغّال، إعادة المحاولة بتنتظر اكتماله (~9 ثواني) وبترجّع نفس الرد |
-| حد الطلبات | 100 طلب بالدقيقة لكل IP. تسجيل الدخول والتسجيل 5 بالدقيقة، والـ refresh 20 |
-| Helmet | هيدرات أمان على كل رد (ضد clickjacking و MIME sniffing وغيرها) |
-| CORS | المتصفح بيسمح بس لموقع الفرونت (`CORS_ORIGINS`) |
-| الأخطاء | شكل موحّد مع رمز لكل خطأ، وأخطاء السيرفر الداخلية ما بتكشف تفاصيل |
-| الأسرار | كلها بمتغيّرات البيئة. `.env` ما بينرفع على GitHub |
-| الـ seed | بيرفض يشتغل إذا `NODE_ENV=production`، لحتى ما ينمسح شي بالغلط |
-| الشبكة | Atlas بيقبل بس عناوين IP المسموحة |
-
-**بلغة NestJS:**
-- **Middleware:** Helmet و CORS.
-- **Guards:** حد الطلبات (على كل التطبيق)، JWT، الأدوار.
-- **Pipes:** `ValidationPipe`.
-- **Filters:** `HttpExceptionFilter`.
-- **Decorators:** `@Roles` و`@Throttle`.
-
----
-
-## 8. التزامن (race conditions)
-
-> **السؤال:** شو بيصير إذا شخصين كبسوا بنفس اللحظة؟
-
-**الفكرة:** كل عملية حجز بتصير **جوّا transaction**، وبتكتب على مستند الرحلة نفسه كـ"قفل". إذا عمليتين صاروا سوا، MongoDB بيكتشف التعارض وبيرفض وحدة. بتنعاد تلقائياً، بتقرأ الحجز الجديد، وبتاخد القرار الصح.
-
-| الحالة | الحماية | النتيجة |
-| --- | --- | --- |
-| السواق بيقبل طلبين بنفس اللحظة على شاحنة شبه ممتلئة | transaction + قفل على الرحلة + إعادة حساب السعة جوّا الـ transaction | واحد بينقبل، والتاني `CAPACITY_EXCEEDED`. الشاحنة ما بتنحجز أكتر من سعتها |
-| صاحب الحمولة كبس "اطلب" مرتين | نفس القفل + تحديث الحمولة بشرط `activeRequestId = null` | بينعمل طلب واحد، والتاني `LOAD_HAS_ACTIVE_REQUEST` |
-| "قبول" مرتين، أو "قبول" و"رفض" سوا | التحديث مشروط بالحالة الحالية (`pending`) | واحد بينجح، والتاني `409` |
-| إلغاء رحلة بنفس لحظة قبول طلب عليها | الإلغاء جوّا transaction بيتأكد ما في طلبات مقبولة | ما في رحلة ملغاة عليها طلب مقبول |
-| السواق بيدخل الكود مرتين | تحديث مشروط بالحالة (`accepted`) + عدّاد المحاولات جوّا الـ transaction | تسليم واحد بس |
-| تقييم مرتين | فهرس فريد بالداتابيز | تقييم واحد، والتاني `ALREADY_RATED`. المعدّل بينحسب من كل التقييمات، فما بينحرف |
-| تسجيل بنفس الإيميل | فهرس فريد | `EMAIL_TAKEN` |
-| تجديد التوكن مرتين | تحديث مشروط على الـ hash | واحد بينجح |
-
-**ملاحظة:** الـ transactions بتحتاج replica set. هاد موجود بـ Atlas، فلازم نضل عليه (مش MongoDB محلي عادي).
-
----
-
-## 9. الحالات الخاصة (وشو بيرجع السيرفر)
-
-| الحالة | الرد |
-| --- | --- |
-| حقل ناقص أو غلط، أو حقل زيادة | `400` مع قائمة بالأخطاء |
-| ID مش صالح | `400 INVALID_ID` |
-| بدون توكن، أو منتهي، أو الحساب انحذف | `401` |
-| دور غلط (مثلاً سواق بيضيف حمولة) | `403` |
-| حمولة أو رحلة أو شاحنة أو طلب مش إلك | `403` (`LOAD_NOT_YOURS`، `TRUCK_NOT_YOURS`، `FORBIDDEN`) |
-| مش موجود | `404` (`LOAD_NOT_FOUND`، `TRIP_NOT_FOUND`…) |
-| المدينة مكررة بالرحلة، أو الأوقات مش متصاعدة، أو أول محطة بالماضي | `400` |
-| رحلة عودة ما بتبلش من آخر مدينة، أو قبل ما توصل الأصلية | `409 INVALID_RETURN_TRIP` |
-| الرحلة ما بتمر بالمدينتين بالترتيب، أو بتوصل قبل ما تجهز البضاعة | `409 TRIP_NOT_MATCHING` |
-| ما في مكان كافي | `409 CAPACITY_EXCEEDED`، مع الكيلوات الباقية بالرسالة |
-| طلب تاني على نفس الحمولة | `409 LOAD_HAS_ACTIVE_REQUEST` |
-| حمولة مش مفتوحة | `409 LOAD_NOT_OPEN` |
-| انتقال حالة مش مسموح | `409 INVALID_STATUS_TRANSITION` |
-| إلغاء رحلة عليها طلب مقبول | `409 TRIP_HAS_ACCEPTED_REQUESTS` |
-| كود تسليم غلط | `400 INVALID_DELIVERY_CODE` |
-| أكتر من 5 محاولات كود خلال 15 دقيقة | `429 TOO_MANY_ATTEMPTS` |
-| طلبات كتير (حد الطلبات) | `429` |
-| تقييم قبل التسليم، أو تقييم مرتين | `409 NOT_DELIVERED` أو `ALREADY_RATED` |
-| إحصائيات قبل أي تسليم | الأرقام بترجع `null` بدل أرقام مخترعة |
-| حساب معطّل | `403 ACCOUNT_DISABLED` على login وrefresh وأي طلب موثّق |
-| `Idempotency-Key` بجسم مختلف | `409 IDEMPOTENCY_KEY_REUSED` |
-| الطلب أخد `408` والـ handler لسا شغّال | `408 REQUEST_TIMEOUT`، وإعادة المحاولة بنفس المفتاح بترجّع الرد الأصلي |
-| الأدمن بيشوف خصوصية | التليفونين ظاهرين عالتنسيق، بس `deliveryCode` دايماً `null` |
-
----
-
-## 10. الإحصائيات (`GET /stats/corridor`)
-
-- **كلفة الكيلو عبر المنصة** = مجموع الأسعار المدفوعة ÷ مجموع الكيلوات المسلّمة.
-- **التوفير** = (الكلفة التقليدية − كلفة المنصة) ÷ الكلفة التقليدية. الكلفة التقليدية من المقابلات بالميدان، عبر المتغيّر `BASELINE_COST_PER_KG`.
-- **الإشغال** = متوسط (الوزن المحمّل ÷ السعة) على كل قطعة من كل رحلة بلّشت أو خلصت.
-- **رحلات العودة المحمّلة** = رحلات عودة فيها طلب مسلّم واحد على الأقل.
-
-> الـ seed بيحط بيانات تاريخية بتعطي تقريباً **128 ل.س/كغ بدل 250 (توفير ≈49%)**، وإشغال ≈52%. هي **أرقام توضيحية**، ولازم ننبدلها بالأرقام الحقيقية من المقابلات قبل العرض.
-
----
-
-## 11. الاختبارات
-
-- **188 اختبار unit** و**31 اختبار e2e**، كلها ناجحة. والـ lint والـ build وفحص الأنواع الكامل (`tsc`) نظاف.
-- **شو بيغطّوا:**
-  - حساب السعة بكل الحالات؛
-  - المطابقة؛
-  - إنشاء الطلب والقبول والرفض والإلغاء؛
-  - التسليم بالكود وحد المحاولات؛
-  - قواعد المحطات ورحلة العودة وتغيير الحالة؛
-  - التقييمات؛
-  - حسابات الإحصائيات؛
-  - تسجيل الدخول وتدوير التوكن؛
-  - تعطيل الحسابات؛
-  - كل نقاط `/admin/*` (القوائم والفلترة والخصوصية والإجراءات)، وسجل التدقيق؛
-  - `Idempotency-Key`: الإعادة، التعارض، التزامن، وفشل الـ handler.
-- **الـ e2e بيشغّل التطبيق كامل** وبيتأكد من: CORS، والهيدرات، وحد تسجيل الدخول، والصلاحيات، ورفض الحقول الزيادة، ورحلة أدمن كاملة (login → overview → إلغاء طلب عالق → audit log)، وسيناريو تعطيل الحساب.
-- **الـ e2e كشف مشكلة حقيقية:** التطبيق ما كان يشتغل بسبب modules ما بتستورد `AuthModule`. انحلّت بجعله global.
-
-```powershell
-npm test
-```
-
-```powershell
-npm run test:e2e
-```
-
-```powershell
-npm run lint
-```
-
----
-
-## 12. التشغيل
-
-```powershell
-npm install
-```
-
-```powershell
-npm run start:dev
-```
-
-**متغيّرات البيئة (`.env`):**
-
-| المتغيّر | إلزامي | الوصف |
-| --- | --- | --- |
-| `MONGODB_URI` | ✓ | رابط Atlas. منيح كل شخص يستخدم اسم داتابيز خاص فيه |
-| `JWT_SECRET` | ✓ | 32 حرف على الأقل |
-| `DEFAULT_ADMIN_PASSWORD` | ✓ | كلمة سر الأدمن الأولي |
-| `DEMO_USER_PASSWORD` | للـ seed | كلمة سر حسابات الديمو (12+) |
-| `CORS_ORIGINS` | | روابط الفرونت مفصولة بفواصل |
-| `TRUST_PROXY` | | `true` لما السيرفر يكون ورا proxy (Render وأمثاله) |
-| `BASELINE_COST_PER_KG` | | الكلفة التقليدية للكيلو (افتراضياً 250) |
-| `NODE_ENV` | | `production` على سيرفر العرض |
-| `ALLOW_SEED` | | `true` بس إذا بدك تعبّي داتابيز production عن قصد |
-| `REQUEST_TIMEOUT_MS` | | مهلة الرد قبل `408` (افتراضياً 10000) |
-| `SWAGGER_ENABLED` | | `false` بيخفي `/api/docs` |
-| `OBSERVE_APP_KEY` / `OBSERVE_APP_SECRET` | | المراقبة عبر NestJS Observe (`npx @nestjs/observe link`) |
-
-**بيانات الديمو:**
-
-```powershell
-npm run seed
-```
-
-⚠️ **الـ seed بيمسح** كل الشاحنات والرحلات والحمولات والطلبات والتقييمات، وبعدين بيعبّي من جديد. الحسابات: `driver1@demo.test`، `driver2@demo.test`، `shipper1@demo.test`، `shipper2@demo.test` (كلها بكلمة السر `DEMO_USER_PASSWORD`)، و`shipper3@demo.test` **معطّل** لعرض لوحة الأدمن. حساب الأدمن هو `DEFAULT_ADMIN_EMAIL` بكلمة `DEFAULT_ADMIN_PASSWORD`. الـ seed كمان بيحط حالات "عالقة" للوحة الأدمن: رحلة `in_progress` من أكثر من 24 ساعة عليها طلب مقبول بكود تسليم مقفول، حمولة مكررة مفتوحة، حمولة قديمة، وتقييم إضافي يمكن حذفه — كلهم بدون ما يغيّروا أرقام `/stats/corridor`.
-
----
-
-## 13. حدود معروفة (وشو بنعمل بعدين)
-
-| الحد | ليش هيك بالـ MVP | الخطوة الجاية |
-| --- | --- | --- |
-| ممر واحد | كفاية لنثبت الفكرة ونقيسها | ممرات متعددة وشبكة مدن |
-| ما في دفع إلكتروني | الدفع بيصير مباشرة بين الطرفين، والتواصل عبر واتساب | محفظة أو دفع مضمون (escrow) |
-| ما في تتبّع GPS | المحطات فيها أوقات متوقعة | تتبّع مباشر وإشعارات |
-| حد الطلبات بذاكرة السيرفر | سيرفر واحد بالـ MVP | Redis إذا صار في أكتر من سيرفر |
-| كود التسليم محفوظ كنص (مخفي) | بسيط ومحدود المحاولات | تخزينه كـ hash |
-| ما في pagination للقوائم العامة | الكميات صغيرة بالـ MVP | pagination لما تكبر البيانات (قوائم الأدمن فيها pagination أصلاً) |
-| كاش `isActive` بالذاكرة (30 ثانية) | سيرفر واحد بالـ MVP والتعطيل بينمسح فوراً عبر `invalidate` | كاش مشترك (Redis) إذا صار في أكتر من سيرفر |
-| ما جرّبنا ضغط عالي حقيقي | المنطق مختبر، والتزامن محمي بالـ transactions | اختبار حمل |
-
----
-
-## 14. أسئلة متوقعة من اللجنة
-
-**ليش MongoDB وما استخدمتوا SQL؟**
-الرحلة ومحطاتها وحدة متكاملة بتنقرأ سوا، والمستند الواحد بيمثّلها طبيعياً. وAtlas بيعطينا transactions للحالات الحساسة متل الحجز، فما خسرنا ميزة SQL الأهم هون.
-
-**شو بيصير إذا سواقين أو مزارعين كبسوا بنفس اللحظة؟**
-كل حجز جوّا transaction مع قفل على الرحلة، والسعة بتنحسب من جديد جوّا العملية. الشاحنة ما بتنحجز أكتر من سعتها، وما بينعمل طلب مكرر. (القسم 8)
-
-**كيف بتحموا رقم المزارع والسواق؟**
-الرقم ما بيبين للطرف التاني إلا بعد ما السواق يقبل الطلب.
-
-**شو بيمنع السواق يقول "سلّمت" وهو ما سلّم؟**
-كود التسليم بيروح لصاحب الحمولة بس، وهو بيعطيه للمستلم. السواق ما بيقدر يسكّر الطلب بدون الكود الصحيح، والتخمين محدود بـ 5 محاولات كل 15 دقيقة.
-
-**كيف حسبتوا التوفير؟**
-مجموع الأسعار المدفوعة ÷ الكيلوات المسلّمة، مقارنة بالكلفة التقليدية من المقابلات. (القسم 10)
-
-**ليش الطلب المعلّق ما بيحجز مكان؟**
-لأنه السواق ممكن يرفضه. لو حجز، الشاحنة رح تبيّن ممتلئة بطلبات ممكن ما تصير، ونخسر مطابقات حقيقية. المكان بينحجز لحظة القبول، مع إعادة التحقق.
-
-**شو بيصير إذا الإنترنت ضعيف وانبعت نفس الطلب مرتين؟**
-التحديثات كلها مشروطة بالحالة، والقيود بالداتابيز بتمنع التكرار. الطلب التاني بياخد خطأ واضح بدل ما يخرب البيانات.
-
-**كيف بتحموا السيرفر من الهجمات؟**
-حد للطلبات (وأقسى على تسجيل الدخول)، Helmet، CORS لموقعنا بس، تحقق صارم من كل المدخلات، ورسائل أخطاء ما بتكشف تفاصيل داخلية. (القسم 7)
-
-**كيف تأكدتوا إنه الكود شغّال؟**
-188 اختبار unit و31 e2e، كلها ناجحة (القسم 11). والـ e2e بيشغّل التطبيق كامل، وكشف فعلاً مشكلة حقيقية وصلّحناها قبل ما توصل للعرض.
-
-**كيف بيشتغل تعطيل الحساب؟**
-`PATCH /admin/users/:id/active` بيقلب `isActive` وبيسجّل بالتدقيق، وبينادي `invalidate(userId)` اللي بيمسح كاش الحالة فوراً. الـ JWT ما فيه `isActive`، فالـ guard بيقرأ الحالة من الداتابيز (مع كاش 30 ثانية لسيرفر واحد). التوكن القديم ما بيقدر يعمل شي بعد التعطيل، والـ refresh token كمان betweenا use — كل حدا بياخد `403 ACCOUNT_DISABLED`.
-
-**كيف بتضل إجراءات الأدمن آمنة؟**
-ما في endpoint بيقدر يفرض `delivered` أو `accepted`. إلغاء رحلة أو طلب أو حمولة بيناديلك نفس الدوال (`closeTrip`، `cancelRequest`، `cancelLoad`) بنفس الـ guarded writes والـ transactions وقفل الرحلة — يعني نفس قواعد السعة والحالة بالضبط، بس بصلاحية أدمن. وكل إجراء لازم `reason` (5–300 حرف) وبينكتب قيد `AuditLog` **بنفس الـ transaction**: مستحيل يصير إجراء بدون سجل، أو سجل بدون إجراء.
-
-**ليش ما في زر "تسليم إجباري" للأدمن؟**
-لأن التسليم مربوط بكود يستلمه المستلم فعلياً. فرض `delivered` كان رح يكسر الثقة بالنظام (رحلات "مسلّمة" ما انسلّمت) ويحرر كود never-used. الأدمن بيقدر يلغي الطلب أو يعيد ضبط محاولات الكود (`reset-delivery-attempts`) — وهي الحل الصح للحالات العالقة.
-
-**شو بيصير إذا انبعت نفس الطلب مرتين (إنترنت ضعيف)؟**
-`POST /loads` و`POST /requests` بيقبلوا `Idempotency-Key`. نفس المفتاح ونفس الجسم بيرجّعوا الرد المخزّن بدون إنشاء نسخة تانية؛ جسم مختلف `409`. حتى لو أول طلب أخد `408` والـ handler كمّل شغّال بالخلفية، إعادة المحاولة بتنتظر الرد الأصلي (~9 ثواني) وبترجّعه — ما بينعمل duplicate أبداً.
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS 4, RTL (Arabic) |
+| Backend | NestJS, TypeScript, Mongoose |
+| Database | MongoDB (Atlas, replica set for transactions) |
+| Auth | JWT access + refresh tokens (rotation), scrypt password hashing |
+| Hosting | Vercel (frontend), Render (backend) |
+ 
+## Architecture highlights
+ 
+- **Contract-first:** the API contract (`docs/API_CONTRACT.md`) was written before the code. The frontend has a mock layer with the same shape, so frontend and backend progressed in parallel.
+- **Double-booking prevention:** accepting a request runs inside a MongoDB transaction, takes a write lock on the trip document, recomputes capacity, and uses conditional updates. Two drivers' accepts on the same capacity cannot both succeed.
+- **Idempotency:** `Idempotency-Key` header on load and request creation.
+- **Security:** role-based guards, ownership checks, DTO validation with whitelist, Helmet, CORS whitelist, rate limiting, refresh-token hashing, account disabling.
+- **Embedded vs referenced data:** trip stops are embedded in the trip; loads, requests and ratings are separate collections.
